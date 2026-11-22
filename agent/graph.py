@@ -52,6 +52,7 @@ class LineState(TypedDict, total=False):
     claim_no: str
     claim_date: str
     approval: str
+    register: dict
     match: dict
     window: dict
     invoice: dict
@@ -194,7 +195,23 @@ _line_graph = _lb.compile()
 
 def check_line(s: LineState) -> dict:
     """One claim line through the four checks. Returns only its result to the parent graph."""
-    return {"results": _line_graph.invoke(s)["results"]}
+    results = _line_graph.invoke(s)["results"]
+    reg = s.get("register")
+    if reg and reg["values"]["status"] != "Pending":
+        results = [already_processed(r, reg) for r in results]
+    return {"results": results}
+
+
+def already_processed(r: dict, reg: dict) -> dict:
+    """A register claim that is already credited or rejected: the checks become a review, not a new decision."""
+    v = reg["values"]
+    if v["status"] == "Credited":
+        note = (f"Already processed: credited by {v['credit_note_no']} on {v['credit_note_date']}. "
+                "These checks review that decision; do not raise a second credit note.")
+    else:
+        note = f"Already processed: {v['status'].lower()} in the claims register. These checks review that decision."
+    evidence = r["evidence"] if any(e is reg or e == reg for e in r["evidence"]) else [reg, *r["evidence"]]
+    return {**r, "register_status": v["status"], "reasons": [note, *r["reasons"]], "evidence": evidence}
 
 
 # ======================= investigate subgraph (model + tools, capped) =======================
@@ -277,7 +294,7 @@ def after_load(s: State):
             "claim_type": v["claim_type"], "cnf_code": v["cnf_code"], "resubmission": False}
     approval = screen(s["approval"])["text"] if s.get("approval") else None
     return [Send("check_line", {"line": line, "stockist_code": v["stockist_code"], "claim_no": v["claim_no"],
-                                "claim_date": v["claim_date"], "approval": approval})]
+                                "claim_date": v["claim_date"], "approval": approval, "register": reg})]
 
 
 def screen_input(s: State) -> dict:

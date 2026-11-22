@@ -16,7 +16,9 @@ person, with every number traced to a file and row. Fictional teaching material:
 | earlier claim | Any earlier claim on the same stockist and batch goes to a person | §5.6 p.4 |
 
 Straight through only if all four pass. Anything that cannot be tested goes to a person with the reason; the tool
-never rejects. Batches made before Oct 2023 are escalated as "batch predates the data".
+never rejects. Batches made before Oct 2023 are escalated as "batch predates the data". A claim the register already
+shows as credited or rejected is marked "Already processed" (with the credit note number): the checks review that
+decision and the tool warns against a second credit note.
 
 ## Layout
 ```

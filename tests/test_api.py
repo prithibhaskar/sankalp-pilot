@@ -105,3 +105,27 @@ def test_no_invoice_claim_with_named_approval_and_transit_anchor(monkeypatch):
     window = next(c for c in r["checks"] if c["rule"] == "window")
     assert window["passed"] is True and "latest invoice" in window["detail"]
     assert r["recommendation"].startswith("Straight through")
+
+
+def test_already_credited_claim_is_marked_processed(monkeypatch):
+    """CLM-2404-04177 was credited by CN/S02/2405/45970: the checks still run, but as a review of that decision."""
+    monkeypatch.setattr(g, "get_llm", no_key)
+    r = client.post("/api/claim", json={"claim_no": "CLM-2404-04177"}).json()["results"][0]
+    assert r["register_status"] == "Credited"
+    assert r["reasons"][0].startswith("Already processed: credited by CN/S02/2405/45970 on 2024-05-30")
+    assert "do not raise a second credit note" in r["reasons"][0]
+    assert any(e["file"] == "expiry_claims.csv" and e["values"]["claim_no"] == "CLM-2404-04177" for e in r["evidence"])
+
+
+def test_already_rejected_claim_is_marked_processed(monkeypatch):
+    monkeypatch.setattr(g, "get_llm", no_key)
+    r = client.post("/api/claim", json={"claim_no": "CLM-2504-04435"}).json()["results"][0]
+    assert r["register_status"] == "Rejected"
+    assert r["reasons"][0].startswith("Already processed: rejected")
+
+
+def test_pending_claim_is_not_marked_processed(monkeypatch):
+    monkeypatch.setattr(g, "get_llm", no_key)
+    r = client.post("/api/claim", json={"claim_no": "CLM-2607-02627"}).json()["results"][0]
+    assert "register_status" not in r
+    assert not any(x.startswith("Already processed") for x in r["reasons"])
