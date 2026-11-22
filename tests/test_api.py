@@ -51,7 +51,8 @@ def test_claim_number_lane_works_without_a_model(monkeypatch):
 def test_repeat_claim_goes_to_a_person(monkeypatch):
     monkeypatch.setattr(g, "get_llm", no_key)
     r = client.post("/api/claim", json={"claim_no": "CLM-2605-04488"}).json()["results"][0]
-    assert r["recommendation"] == "Needs a person"
+    assert r["recommendation"].startswith("Already credited")  # credited in the register
+    assert r["review"] == "Needs a person"
     assert any("CLM-2603-01616" in x for x in r["reasons"])
 
 
@@ -104,7 +105,7 @@ def test_no_invoice_claim_with_named_approval_and_transit_anchor(monkeypatch):
     r = client.post("/api/claim", json={"claim_no": "CLM-2404-04181", "approval": "Approved CLM-2404-04181 - AM"}).json()["results"][0]
     window = next(c for c in r["checks"] if c["rule"] == "window")
     assert window["passed"] is True and "latest invoice" in window["detail"]
-    assert r["recommendation"].startswith("Straight through")
+    assert r["review"].startswith("Straight through")
 
 
 def test_already_credited_claim_is_marked_processed(monkeypatch):
@@ -112,7 +113,9 @@ def test_already_credited_claim_is_marked_processed(monkeypatch):
     monkeypatch.setattr(g, "get_llm", no_key)
     r = client.post("/api/claim", json={"claim_no": "CLM-2404-04177"}).json()["results"][0]
     assert r["register_status"] == "Credited"
-    assert r["reasons"][0].startswith("Already processed: credited by CN/S02/2405/45970 on 2024-05-30")
+    assert r["recommendation"] == "Already credited: CN/S02/2405/45970 on 2024-05-30, no new credit note"
+    assert not r["recommendation"].startswith("Straight through")
+    assert r["review"].startswith("Straight through")
     assert "do not raise a second credit note" in r["reasons"][0]
     assert any(e["file"] == "expiry_claims.csv" and e["values"]["claim_no"] == "CLM-2404-04177" for e in r["evidence"])
 
@@ -121,11 +124,13 @@ def test_already_rejected_claim_is_marked_processed(monkeypatch):
     monkeypatch.setattr(g, "get_llm", no_key)
     r = client.post("/api/claim", json={"claim_no": "CLM-2504-04435"}).json()["results"][0]
     assert r["register_status"] == "Rejected"
-    assert r["reasons"][0].startswith("Already processed: rejected")
+    assert r["recommendation"].startswith("Already rejected")
+    assert r["review"] == "Needs a person"
 
 
 def test_pending_claim_is_not_marked_processed(monkeypatch):
     monkeypatch.setattr(g, "get_llm", no_key)
     r = client.post("/api/claim", json={"claim_no": "CLM-2607-02627"}).json()["results"][0]
-    assert "register_status" not in r
+    assert "register_status" not in r and "review" not in r
+    assert r["recommendation"].startswith("Straight through")
     assert not any(x.startswith("Already processed") for x in r["reasons"])

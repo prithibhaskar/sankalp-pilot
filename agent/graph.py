@@ -203,15 +203,19 @@ def check_line(s: LineState) -> dict:
 
 
 def already_processed(r: dict, reg: dict) -> dict:
-    """A register claim that is already credited or rejected: the checks become a review, not a new decision."""
+    """A register claim that is already credited or rejected: the headline says so, and the checks become a review of
+    that decision (kept in `review`), never a fresh recommendation to credit."""
     v = reg["values"]
     if v["status"] == "Credited":
-        note = (f"Already processed: credited by {v['credit_note_no']} on {v['credit_note_date']}. "
-                "These checks review that decision; do not raise a second credit note.")
+        rec = f"Already credited: {v['credit_note_no']} on {v['credit_note_date']}, no new credit note"
+        note = "Already processed: do not raise a second credit note."
     else:
-        note = f"Already processed: {v['status'].lower()} in the claims register. These checks review that decision."
-    evidence = r["evidence"] if any(e is reg or e == reg for e in r["evidence"]) else [reg, *r["evidence"]]
-    return {**r, "register_status": v["status"], "reasons": [note, *r["reasons"]], "evidence": evidence}
+        rec = f"Already {v['status'].lower()} in the claims register, no action"
+        note = "Already processed: the claims register shows this claim as " + v["status"].lower() + "."
+    review = f"On review, the checks say: {r['recommendation']}."
+    evidence = r["evidence"] if any(e == reg for e in r["evidence"]) else [reg, *r["evidence"]]
+    return {**r, "recommendation": rec, "review": r["recommendation"], "register_status": v["status"],
+            "reasons": [note, review, *r["reasons"]], "evidence": evidence}
 
 
 # ======================= investigate subgraph (model + tools, capped) =======================

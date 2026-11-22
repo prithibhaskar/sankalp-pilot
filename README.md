@@ -17,8 +17,8 @@ person, with every number traced to a file and row. Fictional teaching material:
 
 Straight through only if all four pass. Anything that cannot be tested goes to a person with the reason; the tool
 never rejects. Batches made before Oct 2023 are escalated as "batch predates the data". A claim the register already
-shows as credited or rejected is marked "Already processed" (with the credit note number): the checks review that
-decision and the tool warns against a second credit note.
+shows as credited or rejected gets the headline "Already credited: <credit note> on <date>, no new credit note" (or
+"Already rejected"); the four checks still run as a review of that decision (`review` in the result).
 
 ## Layout
 ```

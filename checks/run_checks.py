@@ -45,7 +45,7 @@ def main() -> int:
             out = run(text=e["body"], claim_date=str(e["received_date"])[:10], stockist_code=stk)
         else:
             out = run(claim_no=case["id"], approval=case["approval"] or None)
-        recs = [r["recommendation"] for r in out["results"]]
+        recs = [r.get("review", r["recommendation"]) for r in out["results"]]  # processed claims: the checks' verdict
         got_np = set().union(*[not_passed(r) for r in out["results"]]) if out["results"] else set()
         want_recs = [x.strip() for x in case["expected"].split("|")]
         want_np = {x for x in case["expected_not_passed"].split(";") if x}
