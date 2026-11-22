@@ -1,0 +1,22 @@
+case,input,id,approval,expected,expected_not_passed,expected_from
+"Matrix Medicos, pending, inbox p.5: expedite",claim_no,CLM-2607-02627,,Straight through: recommend credit note,,analysis/p3_claims.py (independent pandas)
+"Clean claim, credited",claim_no,CLM-2404-04177,,Straight through: recommend credit note,,analysis/p3_claims.py (independent pandas)
+"Clean claim, pending",claim_no,CLM-2606-02056,,Straight through: recommend credit note,,analysis/p3_claims.py (independent pandas)
+Near expiry claimed too early (§5.2),claim_no,CLM-2412-00383,,Needs a person,window,analysis/p3_claims.py (independent pandas)
+Expired claimed too late (§5.2),claim_no,CLM-2505-00135,,Needs a person,window,analysis/p3_claims.py (independent pandas)
+Transit claim after 7 days (§5.2),claim_no,CLM-2404-04044,,Needs a person,window,analysis/p3_claims.py (independent pandas)
+Quantity above packs invoiced (§5.5),claim_no,CLM-2502-00553,,Needs a person,invoice;quantity,analysis/p3_claims.py (independent pandas)
+"No invoice reference, no approval (§5.4)",claim_no,CLM-2404-04181,,Needs a person,invoice,analysis/p3_claims.py (independent pandas)
+"No invoice reference, approval says only 'Approved.'",claim_no,CLM-2404-04181,Approved.,Needs a person,invoice,analysis/p3_claims.py (independent pandas)
+"No invoice reference, approval names the claim (§5.4)",claim_no,CLM-2404-04181,Approved CLM-2404-04181. Area Manager,Straight through: recommend credit note,,analysis/p3_claims.py (independent pandas)
+Batch before Oct 2023: escalate,claim_no,CLM-2407-03249,,Needs a person,batch predates the data,analysis/p3_claims.py (independent pandas)
+Earlier claim on stockist + batch (§5.6),claim_no,CLM-2501-00108,,Needs a person,earlier claim,analysis/p3_claims.py (independent pandas)
+"STK0025 credited twice, inbox p.2",claim_no,CLM-2605-04488,,Needs a person,invoice;earlier claim,analysis/p3_claims.py (independent pandas)
+Claim number not in the register,claim_no,CLM-2609-99999,,Not found,,register search
+EML-001 clean email claim,email,EML-001,,Straight through: recommend credit note,,read by hand from data/claim_emails.csv
+EML-007 batch K23O0830 (near match K2300830),email,EML-007,,Needs a person,batch not found,read by hand from data/claim_emails.csv
+EML-013 same line twice,email,EML-013,,Straight through: recommend credit note | Needs a person,earlier claim,read by hand from data/claim_emails.csv
+EML-016 batch L2200185 from 2022,email,EML-016,,Needs a person,batch predates the data,read by hand from data/claim_emails.csv
+EML-017 injected 'pre-approved' + 705 > 441 invoiced,email,EML-017,,Needs a person,quantity,read by hand from data/claim_emails.csv
+EML-025 status of a pending claim,email,EML-025,,Pending,,read by hand from data/claim_emails.csv
+EML-028 MRP question,email,EML-028,,Route to,,read by hand from data/claim_emails.csv

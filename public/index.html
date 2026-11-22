@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claim check · Project Sankalp</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>Claim check</h1>
+  <p class="hint">For the Commercial Finance claims team. The tool recommends; you decide. Policy CO-POL-014 v4.2.</p>
+
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab on" data-mode="claim">Claim number</button>
+    <button type="button" class="tab" data-mode="email">Paste an email</button>
+  </div>
+
+  <form id="run">
+    <div data-show="claim">
+      <label>Claim number <input id="claim_no" placeholder="CLM-2607-02627" autocomplete="off"></label>
+    </div>
+    <div data-show="email" hidden>
+      <label>Email text <textarea id="text" rows="7" placeholder="Paste the stockist's email here"></textarea></label>
+      <div class="row">
+        <label>Stockist code (from the mailbox) <input id="stockist_code" placeholder="STK0117" autocomplete="off"></label>
+        <label>Received on <input id="claim_date" type="date"></label>
+      </div>
+    </div>
+    <details>
+      <summary>Area Manager approval (only for a claim without an invoice reference)</summary>
+      <textarea id="approval" rows="3" placeholder="Paste the Area Manager's approval. It must name the claim number."></textarea>
+    </details>
+    <button id="go">Check</button>
+  </form>
+
+  <p id="status" class="hint" aria-live="polite"></p>
+  <section id="out" hidden>
+    <div id="summary" class="summary"></div>
+    <div id="flags"></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
