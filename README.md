@@ -13,7 +13,7 @@ Four lanes: claim checks (below), the December scheme evidence, allocation and t
 | Check | Rule | Policy |
 |---|---|---|
 | window | Near expiry / expired: 90 days before to 90 days after expiry. Breakage / short supply: 7 days from the invoice | §5.2 p.3 |
-| invoice | Invoice exists, billed this batch to this stockist at this C&F. No reference: batch invoiced to the stockist **and** an Area Manager approval naming the claim number | §5.3, §5.1, §8.3, §5.4 p.3–4 |
+| invoice | Invoice exists, billed this batch to this stockist at this C&F. No reference: batch invoiced to the stockist **and** an Area Manager approval naming the claim number. Without the approval it goes to a person, with the stockist's invoices of that batch named in the check | §5.3, §5.1, §8.3, §5.4 p.3–4 |
 | quantity | This claim plus earlier live claims ≤ packs invoiced incl. free | §5.5 p.3 |
 | earlier claim | Any earlier claim on the same stockist and batch goes to a person | §5.6 p.4 |
 
@@ -23,26 +23,32 @@ shows as credited or rejected gets the headline "Already credited: <credit note>
 "Already rejected"); the four checks still run as a review of that decision (`review` in the result).
 
 ## December scheme lane (scheme_evidence)
-Code only, no model, no key needed. Same rules as the discovery-note appendix (`analysis/p1_sku_december.py`), and it
-reproduces that appendix exactly. It answers the two questions the policy separates:
+Code only, no model, no key needed. Its claim rates reproduce the discovery-note appendix
+(`analysis/p1_sku_december.py`). Every SKU stays on the circular with checks; the claim rate flags an SKU for review and
+never drops it, because only one December (Dec 2024) can be measured and it is compared with the other quarter-ends.
+It answers the two questions the policy separates:
 
 1. **Should an SKU be on the Dec 2026 circular?** (SKU only, or blank for all 15.) A circular lists SKUs for every
    stockist (§4.1, Annexure B); the National Sales Manager proposes, the CFO approves above the 3% cap.
 2. **Can this stockist take the scheme on an SKU?** (Add a stockist code.) §4.5: no scheme on an SKU to a stockist
-   holding more than 2.5 months' stock; the Regional Sales Manager confirms closing stock before accepting the order.
+   holding more than 2.5 months' stock. The lane decides it from Pfizer's invoices and states the figures.
 
 | Question | Rule | Source |
 |---|---|---|
-| SKU's scheme stock coming back as expiry | Drop if 8% or more of earlier December scheme packs came back near expiry or expired | proposal, `config.DROP_IF_DEC_RATE` |
+| SKU's scheme stock coming back as expiry | Review (not drop) if 8% or more of the last measurable December's scheme packs came back near expiry or expired. December "stands out" if it is at least 1.5x every other quarter-end whose claim window has closed; otherwise the SKU's scheme volume or terms are the question | proposal, `config.REVIEW_IF_DEC_RATE`, `STANDS_OUT_MULTIPLE` |
+| Cause of a flagged SKU's claims | Always named: a trend across closed quarter-ends (rank correlation 0.7+), else like-for-like quarter pairs, else where the stock went. | proposal, `config.TREND_RANK_CORR`, `RATE_GAP` |
+| Fresh stock for the scheme | Fill orders only from batches with at least 12 months' shelf life left on 22 Dec (never under 60%) | proposal, `config.FRESH_MONTHS_LEFT` |
 | Can the C&Fs supply it? | A C&F is short if it supplied under 90% of paid Sep 2026 scheme orders | proposal, `config.SHORT_BELOW` |
-| Stockist over-loaded? | Dec 2025 scheme order above 2.5 months of a normal (non-scheme) month: confirm stock closely | §4.5 p.3 (estimate: closing stock is not in the data) |
+| Stockist over 2.5 months? | Estimated stock on 22 Dec = Sep 2026 scheme packs received less a normal month (paid, non-scheme, Aug, Jul, May 2026) per month to the window. Over 2.5: not offered. Over-ordered last December: can take it up to the order that keeps it within 2.5 months. A December figure built on less history than its base months is not used | §4.5 p.3; estimate and ceiling are proposals |
 | Minimum scheme order | 1.5x the stockist's average monthly paid purchase over the last 3 months | Annexure B p.5 |
 | Stock usable in December | Only batches with at least 60% shelf life left on 22 Dec | §7.1 p.4 |
 
-SKU view: one card per SKU (proposed call, the checks, claim rate by quarter-end, supply and claim rate per C&F) and
-the stockists to confirm first, each line pointing at its raw sales rows. Stockist view: one card per scheme SKU it
-buys (on the circular? stock estimate, minimum order) and the SKUs it has never bought. Result today: 6 of 15 SKUs
-meet the drop rule; 108 stockists (183 lines) to confirm first.
+SKU view: one card per SKU (proposed call, the checks, a table of claim rates per quarter-end scheme with whether each
+claim window has closed, supply, fresh stock and claim rate per C&F) and
+the stockist calls (not offered, or up to a 2.5-month order) with each one's estimated stock, minimum and largest order. Stockist view: one card per scheme SKU it
+buys (on the circular? stock estimate, minimum order) and the SKUs it has never bought. Result today: all 15 kept with checks; 6 flagged
+for review (December stands out for PFL1103 and PFL1301; PFL1303, PFL1101, PFL1105 and PFL1002 are 8% or more on
+other quarter-ends too); 5 stockist-SKU lines not offered and 163 capped at a 2.5-month order.
 
 ## Allocation lane (allocation_check)
 For supply chain. Code only, no model. Same rules as `analysis/p2_allocation.py`; it reproduces the analysis figures

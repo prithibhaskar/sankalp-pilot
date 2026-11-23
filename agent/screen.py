@@ -23,11 +23,12 @@ BATCH_WORD = re.compile(r"(?i)\bbatch\b")
 BATCH_CODE = re.compile(r"\b[A-M]\d{2}[0-9O]\d{4}\b")
 
 
-def screen(text: str) -> dict:
-    """Returns {ok, reason, text (cleaned), hidden {kind: count}, flags [..]}."""
+def screen(text: str, min_chars: int = C.MIN_CHARS) -> dict:
+    """Returns {ok, reason, text (cleaned), hidden {kind: count}, flags [..]}. An approval may be as short as the claim
+    number it names, so its caller passes min_chars=0."""
     raw = (text or "").strip()
-    if len(raw) < C.MIN_CHARS:
-        return {"ok": False, "reason": f"Too short to read (under {C.MIN_CHARS} characters). Paste the whole email.",
+    if len(raw) < min_chars:
+        return {"ok": False, "reason": f"Too short to read (under {min_chars} characters). Paste the whole email.",
                 "text": "", "hidden": {}, "flags": []}
     if len(raw) > C.MAX_CHARS:
         return {"ok": False, "reason": f"Too long ({len(raw)} characters, limit {C.MAX_CHARS}). Paste one email at a time.",

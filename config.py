@@ -25,7 +25,14 @@ DEC_LAST_YEAR = "QS-FY26Q3"       # Dec 2025 scheme: whose orders were already a
 LAST_12M_FROM = "2025-10-01"      # last 12 months in the extracts: Oct 2025 to Sep 2026
 NE_WINDOW_OPEN_BY = "2026-12-29"  # batches whose near-expiry window had opened by the extract end (expiry ≤ +90 days)
 # Proposal settings (stated rules for the National Sales Manager to accept or change; not policy):
-DROP_IF_DEC_RATE = 0.08           # drop an SKU if 8% or more of its December scheme stock came back as expiry
+REVIEW_IF_DEC_RATE = 0.08         # flag an SKU for review if 8% or more of its December scheme stock came back as expiry
+STANDS_OUT_MULTIPLE = 1.5         # December "stands out" if its rate is at least 1.5x every other complete quarter-end
+FRESH_MONTHS_LEFT = 12            # fill scheme orders only from batches with at least 12 months' shelf life left
+FREE_PER_PAID = {"A": 0.2, "B": 0.1}   # scheme terms in the invoices since Dec 2024: Tier A 10+2, Tier B 10+1
+HEAVIER_LOAD_MULTIPLE = 1.2       # a quarter's loading is "heavier" than another's at 1.2x its median order vs normal month
+OLDER_STOCK_MONTHS = 0.5          # a quarter's stock is "older" than another's with 0.5+ months less shelf life left
+TREND_RANK_CORR = 0.7             # across closed quarter-ends, a rank correlation of 0.7+ between rate and a cause = a trend
+RATE_GAP = 0.20                   # in a like-for-like pair, the worse quarter's rate must be 20%+ higher to count
 SHORT_BELOW = 0.90                # a C&F is short if it supplied under 90% of paid September-scheme orders
 
 # ---- Allocation and returns to the CDC (allocation_check lane; C&F agreement SC-AGR-CF-003, Schedule 2) ----
@@ -80,9 +87,12 @@ CLAUSES = {
     "B": ("Annexure B p.5", "Each circular is valid from the 22nd of the last month of the quarter to month-end. The "
                             "minimum order is 1.5 times the stockist's average monthly purchase of that SKU over the "
                             "previous three months."),
-    "drop": ("proposed rule, not policy", "Drop an SKU from the Dec 2026 (FY27 Q3) scheme if 8% or more of the packs stockists bought on "
-                         "earlier December schemes came back as near-expiry or expired claims. Only December stock whose "
-                         "near-expiry window has opened counts. A stated rule for the National Sales Manager, not policy."),
+    "review": ("proposed rule, not policy", "Flag an SKU for review if 8% or more of the packs stockists bought on the last "
+                           "measurable December scheme came back as near-expiry or expired claims. The rate is compared "
+                           "with the SKU's other quarter-end schemes: December stands out if it is at least 1.5 times "
+                           "each of them. A flag for the National Sales Manager, not a drop, and not policy."),
+    "fresh": ("proposed rule, not policy", "Fill Dec 2026 (FY27 Q3) scheme orders only from batches with at least 12 months' "
+                          "shelf life left when the window opens on 22 Dec 2026, and never under 60% (§7.1)."),
     "supply": ("proposed rule, not policy", "A C&F is short if it supplied under 90% of the paid packs ordered on the Sep 2026 (FY27 Q2) "
                            "scheme, the latest scheme in the data."),
     "S2.2": ("C&F Sch 2 §2.2 p.3", "Monthly replenishment from the CDC: a national forecast split by each C&F's "

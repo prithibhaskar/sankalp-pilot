@@ -108,6 +108,20 @@ def test_no_invoice_claim_with_named_approval_and_transit_anchor(monkeypatch):
     assert r["review"].startswith("Straight through")
 
 
+def test_no_invoice_claim_names_matching_invoices_but_needs_a_person(monkeypatch):
+    """CLM-2609-04051, breakage, no invoice reference: the stockist's invoices of the batch are named, a person approves."""
+    monkeypatch.setattr(g, "get_llm", no_key)
+    r = client.post("/api/claim", json={"claim_no": "CLM-2609-04051"}).json()["results"][0]
+    inv = next(c for c in r["checks"] if c["rule"] == "invoice")
+    assert inv["passed"] is None and "Area Manager approval" in inv["detail"]
+    assert "INV/E01/2608/081827 (2026-08-18, 697 packs)" in inv["detail"]
+    assert "INV/E01/2609/085024 (2026-09-13, 724 packs)" in inv["detail"]
+    assert not r["recommendation"].startswith("Straight through")
+    ok = client.post("/api/claim", json={"claim_no": "CLM-2609-04051",
+                                         "approval": "Approved CLM-2609-04051. Area Manager"}).json()["results"][0]
+    assert ok["recommendation"].startswith("Straight through")
+
+
 def test_already_credited_claim_is_marked_processed(monkeypatch):
     """CLM-2404-04177 was credited by CN/S02/2405/45970: the checks still run, but as a review of that decision."""
     monkeypatch.setattr(g, "get_llm", no_key)
@@ -142,4 +156,36 @@ def test_policies_endpoint_has_text_for_every_clause():
     assert set(p) == set(C.CLAUSES)
     assert p["7.1"]["source"].startswith("Trade policy") and "60% of total shelf life" not in p["7.1"]["label"]
     assert p["S2.5"]["source"] == "C&F agreement SC-AGR-CF-003" and p["S2.5"]["label"] == "Sch 2 §2.5 p.3"
-    assert p["drop"]["source"] == "Pilot rule (not policy)"
+    assert p["review"]["source"] == "Pilot rule (not policy)" and p["fresh"]["source"] == "Pilot rule (not policy)"
+
+
+def test_bare_claim_number_in_the_approval_box_is_an_approval(monkeypatch):
+    """The approval box skips the email's minimum length: the claim number alone names the claim (§5.4)."""
+    monkeypatch.setattr(g, "get_llm", no_key)
+    for text in ["CLM-2609-04051", " clm-2609-04051 "]:
+        r = client.post("/api/claim", json={"claim_no": "CLM-2609-04051", "approval": text}).json()["results"][0]
+        assert r["recommendation"].startswith("Straight through"), text
+    other = client.post("/api/claim", json={"claim_no": "CLM-2609-04051", "approval": "CLM-2609-04052"}).json()
+    assert other["results"][0]["recommendation"] == "Needs a person"  # names a different claim
+
+
+def test_status_query_on_a_pending_claim_runs_the_checks(monkeypatch):
+    """EML-025 asks after CLM-2608-02345: expedite (36 days pending) and, since all four checks pass, recommend credit."""
+    read = EmailRead(intent="status_query", lines=[])
+    monkeypatch.setattr(g, "get_llm", lambda: FakeLLM(read))
+    body = client.post("/api/claim", json={"text": "claim CLM-2608-02345 status?? still pending",
+                                           "stockist_code": "STK0016", "claim_date": "2026-10-03"}).json()
+    r = body["results"][0]
+    assert r["recommendation"] == ("Pending 36 days at 2026-09-30: over the 30-day limit, expedite; "
+                                   "all checks pass: recommend credit note")
+    assert [c["passed"] for c in r["checks"]] == [True, True, True, True]
+    assert any(e["file"] == "expiry_claims.csv" and e["values"]["claim_no"] == "CLM-2608-02345" for e in r["evidence"])
+
+
+def test_status_query_on_a_claim_that_fails_a_check_says_so(monkeypatch):
+    """CLM-2609-03000 is pending but claimed before its window: the reply names the failed check."""
+    read = EmailRead(intent="status_query", lines=[])
+    monkeypatch.setattr(g, "get_llm", lambda: FakeLLM(read))
+    r = client.post("/api/claim", json={"text": "What is the status of claim CLM-2609-03000 please?",
+                                        "stockist_code": "STK0030", "claim_date": "2026-10-03"}).json()["results"][0]
+    assert r["recommendation"].endswith("checks: needs a person (window)")

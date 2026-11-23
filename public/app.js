@@ -133,8 +133,8 @@ function table(headers, rows, links = true) {
 }
 
 function tone(rec) {
+  if (rec.startsWith("Proposed: keep with checks; review")) return "warn";
   if (rec.startsWith("Straight through") || rec.startsWith("Proposed: keep") || rec.startsWith("No stockist")) return "ok";
-  if (rec.startsWith("Proposed: drop") || rec.startsWith("Not offered")) return "person";
   if (rec.startsWith("Can take")) return "ok";
   if (rec.startsWith("Confirm stock")) return "warn";
   if (rec.startsWith("Not on the scheme list")) return "warn";

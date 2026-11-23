@@ -131,9 +131,24 @@ def decide(checks: list[dict]) -> dict:
 
 
 # ======================= December scheme (scheme_evidence lane) =======================
-def drop_by_claim_rate(dec_rate: float | None) -> bool | None:
-    """Proposal rule: drop if last December's scheme stock came back as expiry at 8% or more. None = no data."""
-    return None if dec_rate is None else dec_rate >= C.DROP_IF_DEC_RATE
+def review_by_claim_rate(dec_rate: float | None) -> bool | None:
+    """Proposal rule: flag for review (not drop) if last December's scheme stock came back as expiry at 8% or more."""
+    return None if dec_rate is None else dec_rate >= C.REVIEW_IF_DEC_RATE
+
+
+def review_pattern(dec_rate: float | None, other_rates: list[float]) -> str | None:
+    """For a flagged SKU, is December the problem or the SKU's scheme stock in general?
+    'december': December is at least 1.5x every other complete quarter-end, or none of them reaches 8%.
+    'every quarter-end': another complete quarter-end also reaches 8% and December does not stand out.
+    'no comparison': no other quarter-end has finished its claim window. None: not flagged."""
+    if not review_by_claim_rate(dec_rate):
+        return None
+    if not other_rates:
+        return "no comparison"
+    stands_out = dec_rate >= C.STANDS_OUT_MULTIPLE * max(other_rates)
+    if stands_out or not any(review_by_claim_rate(r) for r in other_rates):
+        return "december"
+    return "every quarter-end"
 
 
 def cfa_short(paid_supplied: float, paid_ordered: float) -> bool:
@@ -157,10 +172,56 @@ def usable_in_december(expiry: date, shelf_life_months: float) -> bool:
     return left / (shelf_life_months * 30.44) >= C.MIN_RSL_SHARE
 
 
-def proposed_call(dec_rate: float | None, cfas_can_supply: int, cfas_short: list[str]) -> str:
-    """The stated rule, in order: expiry first, then supply. The National Sales Manager decides."""
-    if drop_by_claim_rate(dec_rate):
-        return "Drop"
+def rank_corr(xs: list[float], ys: list[float]) -> float | None:
+    """Spearman rank correlation (ties share a rank). None with fewer than 3 points."""
+    import pandas as pd
+    if len(xs) < 3:
+        return None
+    return float(pd.Series(xs).rank().corr(pd.Series(ys).rank()))
+
+
+def cause_call(shelf_trend: float | None, load_trend: float | None, shelf_pair: bool, load_pair: bool) -> str:
+    """Why a SKU's scheme stock came back high. Always names a cause.
+    1. Trend across the closed quarter-ends: the rate falls as shelf life left rises (rank corr <= -0.7) -> shelf life;
+       the rate rises with loading (>= 0.7) -> loading.
+    2. Otherwise like-for-like pairs for the worst quarter: against the quarter with the most similar loading it had
+       older stock and a 20%+ higher rate -> shelf life counts; against the one with the most similar shelf life it had
+       heavier loading and a 20%+ higher rate -> loading counts.
+    3. If nothing separates the quarters, the claims are where the stock went: the C&F with the highest rate."""
+    shelf = shelf_trend is not None and shelf_trend <= -C.TREND_RANK_CORR
+    load = load_trend is not None and load_trend >= C.TREND_RANK_CORR
+    if not (shelf or load):
+        shelf, load = shelf_pair, load_pair
+    if shelf and load:
+        return "both"
+    if shelf:
+        return "shelf life"
+    if load:
+        return "loading"
+    return "where it went"
+
+
+def older_stock(months_left: float, than: float) -> bool:
+    return months_left <= than - C.OLDER_STOCK_MONTHS
+
+
+def heavier_loading(load: float, than: float) -> bool:
+    return load >= C.HEAVIER_LOAD_MULTIPLE * than
+
+
+def rate_gap(rate: float, than: float) -> bool:
+    return than >= 0 and rate >= (1 + C.RATE_GAP) * than
+
+
+def fresh_for_december(expiry: date, shelf_life_months: float) -> bool:
+    """Proposal rule: scheme orders are filled only from batches with 12+ months left on 22 Dec, never under 60% (§7.1)."""
+    left = (expiry - date.fromisoformat(C.DEC_WINDOW_OPENS)).days / 30.44
+    return left >= C.FRESH_MONTHS_LEFT and usable_in_december(expiry, shelf_life_months)
+
+
+def proposed_call(cfas_can_supply: int, cfas_short: list[str]) -> str:
+    """Every SKU stays on, with checks: supply first (where to send stock), then the 2.5-month stock check (§4.5).
+    The claim rate never drops an SKU; it flags it for review. The National Sales Manager decides."""
     if cfas_can_supply == 0:
         return "Keep only if stock is allocated (all six short); 2.5-month check"
     if cfas_short:
@@ -175,16 +236,31 @@ def min_scheme_order(avg_monthly_paid: float) -> int:
     return math.ceil(C.MIN_ORDER_MULTIPLE * avg_monthly_paid - 1e-9) if avg_monthly_paid > 0 else 0
 
 
-def stockist_call(sku_call: str, last_cover: float | None, bought_before: bool) -> str:
-    """Can this stockist take the coming scheme on this SKU? §4.5 makes the RSM confirm every stockist's closing stock
-    before a scheme order is accepted; the data only says whom to look at closely."""
-    if sku_call == "Drop":
-        return "Not offered: the SKU is proposed for drop"
+def stock_at_window(received: float, normal_month: float, months_to_window: float) -> tuple[float, float | None]:
+    """Estimated stock on the day the scheme opens, from Pfizer's invoices: packs received on the latest scheme less a
+    normal month's sales for each month until the window, never below 0. (packs, months of normal month)."""
+    if not normal_month or normal_month <= 0:
+        return 0.0, None
+    packs = max(0.0, received - normal_month * months_to_window)
+    return packs, round(packs / normal_month, 1)
+
+
+def max_scheme_order(normal_month: float, stock_packs: float, free_per_paid: float) -> int:
+    """Largest paid order that keeps the stockist within 2.5 months' stock after it lands, free packs included
+    (a proposed reading of §4.5 for the size of the order, not policy)."""
+    import math
+    room = C.COVER_LIMIT_MONTHS * normal_month - stock_packs
+    return max(0, math.floor(room / (1 + free_per_paid) + 1e-9))
+
+
+def stockist_call(est_months: float | None, bought_before: bool) -> str:
+    """Can this stockist take the coming scheme on this SKU? §4.5: no scheme on an SKU to a stockist holding more than
+    2.5 months' stock. Decided on the estimated stock when the window opens; never asks anyone to go and check."""
     if not bought_before:
-        return "No purchase history: the RSM decides on the stockist's stock"
-    if over_cover(last_cover):
-        return "Confirm stock closely before accepting: over-ordered last December"
-    return "Can take the scheme after the usual stock confirmation"
+        return "Can take the scheme: it has bought none of this SKU from Pfizer"
+    if over_cover(est_months):
+        return "Not offered on this SKU: estimated stock over 2.5 months when the scheme opens"
+    return "Can take the scheme: estimated stock within 2.5 months when the scheme opens"
 
 
 # ======================= Allocation and returns (allocation_check lane) =======================

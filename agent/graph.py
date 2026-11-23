@@ -150,12 +150,24 @@ def window_node(s: LineState) -> dict:
     return {"window": {**c, "claim_type": claim_type}}
 
 
+def _matching_invoices(rows: list[dict], stockist_code: str, upto: int = 5) -> str:
+    """No invoice reference: name the stockist's invoices of this batch so a person can approve against them (§5.4)."""
+    def one(r):
+        v = r["values"]
+        return f'{v["invoice_no"]} ({str(v["invoice_date"])[:10]}, {int(v["invoiced_qty"]) + int(v["free_qty"])} packs)'
+    more = f" and {len(rows) - upto} more" if len(rows) > upto else ""
+    return f" Matching invoices of this batch to {stockist_code}: {'; '.join(one(r) for r in rows[:upto])}{more}."
+
+
 def invoice_node(s: LineState) -> dict:
     m = s["match"]
-    return {"invoice": rules.invoice_check(stockist_code=s["stockist_code"], cnf_code=m["cnf_code"], batch_no=m["batch_no"],
-                                           invoice_ref=m["invoice_ref"], invoice_rows=m["invoice_rows"],
-                                           received_total=m["received"], claim_no=s.get("claim_no"),
-                                           approval_text=s.get("approval"))}
+    c = rules.invoice_check(stockist_code=s["stockist_code"], cnf_code=m["cnf_code"], batch_no=m["batch_no"],
+                            invoice_ref=m["invoice_ref"], invoice_rows=m["invoice_rows"],
+                            received_total=m["received"], claim_no=s.get("claim_no"),
+                            approval_text=s.get("approval"))
+    if not m["invoice_ref"] and m["received_rows"]:
+        c["detail"] += _matching_invoices(m["received_rows"], s["stockist_code"])
+    return {"invoice": c}
 
 
 def quantity_node(s: LineState) -> dict:
@@ -320,12 +332,17 @@ def after_load(s: State):
     reg = (s.get("read") or {}).get("register")
     if not reg:
         return "explain"
+    approval = screen(s["approval"], min_chars=0)["text"] if s.get("approval") else None  # a bare claim number is enough
+    return [Send("check_line", register_line(reg, approval))]
+
+
+def register_line(reg: dict, approval: str | None = None) -> dict:
+    """A claim from the register, as one line for the four checks."""
     v = reg["values"]
     line = {"product": None, "batch": v["batch_no"], "qty_packs": int(v["qty_claimed"]), "invoice": v["original_invoice_ref"],
             "claim_type": v["claim_type"], "cnf_code": v["cnf_code"], "resubmission": False}
-    approval = screen(s["approval"])["text"] if s.get("approval") else None
-    return [Send("check_line", {"line": line, "stockist_code": v["stockist_code"], "claim_no": v["claim_no"],
-                                "claim_date": v["claim_date"], "approval": approval, "register": reg})]
+    return {"line": line, "stockist_code": v["stockist_code"], "claim_no": v["claim_no"], "claim_date": v["claim_date"],
+            "approval": approval, "register": reg}
 
 
 def screen_input(s: State) -> dict:
@@ -390,6 +407,14 @@ def no_lines(s: State) -> dict:
                          "evidence": []}]}
 
 
+def _status_call(line: dict) -> str:
+    """What the four checks say about a pending claim, in the words of the status reply."""
+    if line["recommendation"].startswith("Straight through"):
+        return "all checks pass: recommend credit note"
+    failed = [c["rule"] for c in line.get("checks", []) if c["passed"] is not True]
+    return "checks: needs a person" + (f" ({', '.join(failed)})" if failed else "")
+
+
 def claim_status(s: State) -> dict:
     out = []
     for no in s["read"]["claim_numbers"] or [None]:
@@ -402,16 +427,26 @@ def claim_status(s: State) -> dict:
             continue
         v = c["values"]
         days = (_d(C.EXTRACT_END) - _d(v["claim_date"])).days
+        status_clause = {"clause": C.CLAUSES["5.6"][0], "text": C.CLAUSES["5.6"][1]}
         if v["status"] == "Pending":
             late = days > C.CREDIT_NOTE_DAYS
             rec = f"Pending {days} days at {C.EXTRACT_END}" + (f": over the {C.CREDIT_NOTE_DAYS}-day limit, expedite" if late else "")
-        elif v["status"] == "Credited":
+            # The same four checks as the claim-number tab, so the reply says what to do, not only how late it is.
+            line = _line_graph.invoke(register_line(c))["results"][0]
+            out.append({**line, "kind": "status", "status_days": days,
+                        "recommendation": f"{rec}; {_status_call(line)}",
+                        "reasons": [f"Pending since {v['claim_date']}: {days} days at {C.EXTRACT_END}, the last day in the "
+                                    f"data (§5.6: credit note within {C.CREDIT_NOTE_DAYS} days).", *line["reasons"]],
+                        "evidence": line["evidence"] if any(e == c for e in line["evidence"]) else [c, *line["evidence"]],
+                        "clauses": [status_clause, *[k for k in line.get("clauses", []) if k != status_clause]]})
+            continue
+        if v["status"] == "Credited":
             rec = f"Credited: {v['credit_note_no']} on {v['credit_note_date']}"
         else:
             rec = "Rejected"
         out.append({"kind": "status", "claim_no": v["claim_no"], "checks": [], "recommendation": rec,
                     "owner": "Commercial Finance claims executive", "reasons": [], "evidence": [c],
-                    "clauses": [{"clause": C.CLAUSES["5.6"][0], "text": C.CLAUSES["5.6"][1]}]})
+                    "clauses": [status_clause]})
     return {"results": out}
 
 

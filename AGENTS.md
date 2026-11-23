@@ -34,7 +34,8 @@ All lanes in the architecture note are built.
 - `agent/data.py` loads `data/*.csv` once (pandas); lookups return `{file, row, values}`
 - `agent/rules.py` the §5 rules as plain functions; `agent/screen.py` input checks
 - `agent/prompts.py` every prompt and the email schema; `agent/tools.py` @tool wrappers for investigate
-- `agent/scheme.py` December scheme lane (same rules as `analysis/p1_sku_december.py`; must keep matching it)
+- `agent/scheme.py` December scheme lane (claim rates must keep matching `analysis/p1_sku_december.py`; the call is
+  keep-with-checks, and the 8% rate flags a review, never a drop)
 - `agent/allocation.py` allocation lane (same rules as `analysis/p2_allocation.py`; must keep matching it)
 - `agent/expiry.py` expiry watch lane (same rules as `analysis/p4_p6_fefo_rsl.py`; must keep matching it)
 - `agent/graph.py` state, nodes, edges; `app.py` routes only (`/api/claim`, `/api/scheme`, `/api/allocation`,
