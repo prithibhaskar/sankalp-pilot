@@ -4,6 +4,8 @@ A LangGraph workflow that checks a stockist's expiry, breakage or short-supply c
 (CO-POL-014 v4.2 §5) and tells the Commercial Finance claims executive whether it can go straight through or needs a
 person, with every number traced to a file and row. Fictional teaching material: keep this repository private.
 
+**Live:** https://sankalp-pilot-prithi4.vercel.app (no log-in; `/api/health` reports whether the model key is set)
+
 ## What it does
 Four lanes: claim checks (below), the December scheme evidence, allocation and the expiry watch (next sections).
 
@@ -112,9 +114,10 @@ uvicorn app:app --reload           # http://127.0.0.1:8000
 ```
 
 ## Check set
-`checks/check_set.csv` holds 21 cases: 14 register claims and 7 mailbox emails. **Provisional:** expected outcomes for
-register claims come from the independent analysis scripts (`analysis/p3_claims.py`), and for emails from reading them
-by hand. To be replaced by the 15 claims the claims team agrees by hand.
+`checks/check_set.csv` holds the 19 records agreed by hand in `checks/hand_check_worksheet.md`: 11 register claims,
+4 mailbox emails, 2 scheme records, 1 allocation and 1 expiry watch. Each case checks the recommendation, which checks
+did not pass, and the figures the worksheet agreed. `python checks/run_checks.py` runs them (emails need
+`OPENROUTER_API_KEY`): 19 of 19 pass.
 
 ## Deploy
 Follow the Build and Deploy Guide §04: private GitHub repo under the owner's account, import into Vercel (FastAPI preset),
