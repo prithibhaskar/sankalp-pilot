@@ -19,6 +19,8 @@ def table(name: str) -> pd.DataFrame:
         "primary_sales": ["invoice_date"],
         "expiry_claims": ["claim_date", "credit_note_date", "expiry_date_as_claimed"],
         "claim_emails": ["received_date"],
+        "order_lines": ["invoice_date"],
+        "snapshot_by_batch": ["snapshot_date", "expiry_date"],
     }.get(name, [])
     return pd.read_csv(DATA / f"{name}.csv", parse_dates=dates, low_memory=False)
 

@@ -10,9 +10,12 @@ breakage or short-supply claim gets a credit note. Today about 90% of claims tha
 evidence by file and row, and recommends "straight through" or "needs a person". The person decides; the tool never
 rejects, never raises a credit note and never writes to SAP.
 
-## Architecture (architecture note §1; built: the claims lane)
+## Architecture (architecture note §1; all four lanes built)
 ```
-START → route_task ─ claim no. → load_claim ──────────────────────────────┐
+START → route_task ─ scheme → scheme_evidence (code only) ────────────────────────┐
+                   ├ allocation → allocation_check (code only) ──────────────────────┤
+                   ├ expiry → expiry_watch (code only) ──────────────────────────────┤
+                   ├ claim no. → load_claim ──────────────────────────────┐
                    └ email → screen_input → read_email (MODEL) → route_intent
                         claim lines, batch given  → Send: check_line (one per line)
                         batch missing or unclear  → Send: investigate (MODEL + 3 tools, ≤ 4 lookups) → a person
@@ -21,17 +24,21 @@ START → route_task ─ claim no. → load_claim ──────────
                                                          all → explain (MODEL) → number_check → END
 check_line: match_records → window · invoice · quantity · earlier claim (parallel, one key each) → decide_line
 ```
-Code: route_task, screen_input, load_claim, route_intent, check_line and its nodes, claim_status, route_to_owner,
+Code: route_task, scheme_evidence, allocation_check, expiry_watch, screen_input, load_claim, route_intent, check_line and its nodes, claim_status, route_to_owner,
 number_check. Model: read_email (structured output), investigate (suggests candidates only), explain (a note whose
 numbers must all be in the evidence, else the template is shown).
-Not built yet: scheme_evidence, allocation_check, expiry_watch lanes.
+All lanes in the architecture note are built.
 
 ## Files
 - `config.py` every policy number with its page; input limits
 - `agent/data.py` loads `data/*.csv` once (pandas); lookups return `{file, row, values}`
 - `agent/rules.py` the §5 rules as plain functions; `agent/screen.py` input checks
 - `agent/prompts.py` every prompt and the email schema; `agent/tools.py` @tool wrappers for investigate
-- `agent/graph.py` state, nodes, edges; `app.py` routes only
+- `agent/scheme.py` December scheme lane (same rules as `analysis/p1_sku_december.py`; must keep matching it)
+- `agent/allocation.py` allocation lane (same rules as `analysis/p2_allocation.py`; must keep matching it)
+- `agent/expiry.py` expiry watch lane (same rules as `analysis/p4_p6_fefo_rsl.py`; must keep matching it)
+- `agent/graph.py` state, nodes, edges; `app.py` routes only (`/api/claim`, `/api/scheme`, `/api/allocation`,
+  `/api/expiry`)
 - `data/` cleaned extracts from `analysis/clean.py` (see `data/cleaning_log.md`); `src_row` = raw line number
 - `checks/` check set and runner
 
@@ -52,5 +59,5 @@ python checks/run_checks.py
 uvicorn app:app --reload
 
 ## Current task
-Next slice: the scheme_evidence lane (December per-SKU table and the stockist 2.5-month warning), using the rules in
-`analysis/p1_sku_december.py`. Done = lane returns the per-SKU rows with evidence, tests for each threshold pass.
+Replace the provisional claims check set with the 15 claims the claims team agrees by hand (open question), then the
+pilot deck. Keep every lane matching its analysis script.

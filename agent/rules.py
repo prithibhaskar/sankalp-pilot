@@ -128,3 +128,140 @@ def decide(checks: list[dict]) -> dict:
                 "reasons": []}
     return {"recommendation": "Needs a person", "owner": "Commercial Finance claims executive",
             "reasons": [f'{c["rule"]} ({c["clause"]}): {c["detail"]}' for c in failed]}
+
+
+# ======================= December scheme (scheme_evidence lane) =======================
+def drop_by_claim_rate(dec_rate: float | None) -> bool | None:
+    """Proposal rule: drop if last December's scheme stock came back as expiry at 8% or more. None = no data."""
+    return None if dec_rate is None else dec_rate >= C.DROP_IF_DEC_RATE
+
+
+def cfa_short(paid_supplied: float, paid_ordered: float) -> bool:
+    """A C&F is short on an SKU if it supplied under 90% of the paid packs ordered on the September scheme."""
+    return paid_supplied < C.SHORT_BELOW * paid_ordered
+
+
+def cover_months(ordered_paid: float, normal_month: float) -> float | None:
+    """Estimated months of cover from a scheme order: paid packs / a normal (non-scheme) month. None = no base."""
+    return round(ordered_paid / normal_month, 1) if normal_month and normal_month > 0 else None
+
+
+def over_cover(months: float | None) -> bool:
+    """§4.5: above 2.5 months' cover (on the rounded estimate, as the analysis does)."""
+    return months is not None and months > C.COVER_LIMIT_MONTHS
+
+
+def usable_in_december(expiry: date, shelf_life_months: float) -> bool:
+    """§7.1: a batch can go out on the December scheme only if >= 60% shelf life is left when the window opens."""
+    left = (expiry - date.fromisoformat(C.DEC_WINDOW_OPENS)).days
+    return left / (shelf_life_months * 30.44) >= C.MIN_RSL_SHARE
+
+
+def proposed_call(dec_rate: float | None, cfas_can_supply: int, cfas_short: list[str]) -> str:
+    """The stated rule, in order: expiry first, then supply. The National Sales Manager decides."""
+    if drop_by_claim_rate(dec_rate):
+        return "Drop"
+    if cfas_can_supply == 0:
+        return "Keep only if stock is allocated (all six short); 2.5-month check"
+    if cfas_short:
+        return f"Keep; allocate to {', '.join(c.replace('CF-', '') for c in cfas_short)} first; 2.5-month check"
+    return "Keep, with 2.5-month check"
+
+
+def min_scheme_order(avg_monthly_paid: float) -> int:
+    """Annexure B: a scheme order must be at least 1.5x the stockist's average monthly purchase (paid packs, rounded
+    up). No purchase in the base months -> 0: the minimum is met by any order."""
+    import math
+    return math.ceil(C.MIN_ORDER_MULTIPLE * avg_monthly_paid - 1e-9) if avg_monthly_paid > 0 else 0
+
+
+def stockist_call(sku_call: str, last_cover: float | None, bought_before: bool) -> str:
+    """Can this stockist take the coming scheme on this SKU? §4.5 makes the RSM confirm every stockist's closing stock
+    before a scheme order is accepted; the data only says whom to look at closely."""
+    if sku_call == "Drop":
+        return "Not offered: the SKU is proposed for drop"
+    if not bought_before:
+        return "No purchase history: the RSM decides on the stockist's stock"
+    if over_cover(last_cover):
+        return "Confirm stock closely before accepting: over-ordered last December"
+    return "Can take the scheme after the usual stock confirmation"
+
+
+# ======================= Allocation and returns (allocation_check lane) =======================
+def share_call(order_share: float, current_share: float) -> str:
+    """Head of Supply Chain: shares follow orders. Within the tolerance, leave the share as it is."""
+    gap = order_share - current_share
+    if abs(gap) < C.SHARE_TOLERANCE_POINTS:
+        return "Keep"
+    return "Raise" if gap > 0 else "Lower"
+
+
+def excess_over_cover(qty: float, monthly_outward: float) -> float:
+    """Packs above 2 months' cover (0 if within, or if the SKU has no outward to measure cover against)."""
+    if not monthly_outward or monthly_outward <= 0:
+        return 0.0
+    return max(0.0, qty - C.RETURN_ABOVE_MONTHS * monthly_outward)
+
+
+def returnable_batch(expiry: date, on: date, shelf_life_months: float) -> bool:
+    """§7.1 via the Head of Supply Chain: a returned batch must still have >= 60% shelf life once it is back at the
+    CDC (10 to 14 days, Sch 2 §2.5), so it can be redispatched and billed."""
+    from datetime import timedelta
+    left = (expiry - (on + timedelta(days=C.RETURN_DAYS))).days
+    return left / (shelf_life_months * 30.44) >= C.MIN_RSL_SHARE
+
+
+def return_call(excess: float, returnable: float, short_cnfs: list[str]) -> str:
+    if excess <= 0:
+        return "Within 2 months' cover"
+    if returnable <= 0:
+        return "Cannot return: under 60% shelf life after the move"
+    if short_cnfs:
+        return "Request a return to the CDC"
+    return "Above 2 months, no C&F out of stock: no return needed now"
+
+
+# ======================= Expiry watch (expiry_watch lane) =======================
+def rsl_share(expiry: date, on: date, shelf_life_months: float) -> float:
+    """Residual shelf life as a share of total shelf life (§7.1 works on this)."""
+    return (expiry - on).days / (shelf_life_months * 30.44)
+
+
+def batch_status(expiry: date, on: date, shelf_life_months: float) -> str | None:
+    """Where a batch at a C&F stands on the count date. None = not on the watch list yet."""
+    if (expiry - on).days < C.BLOCK_DAYS:
+        return "Blocked"            # Sch 2 §2.3: under 60 days, must not be picked
+    share = rsl_share(expiry, on, shelf_life_months)
+    if share < C.MIN_RSL_SHARE:
+        return "Short-dated"        # §7.1: billing it to a stockist breaks the 60% rule (flagged, not blocked)
+    if share <= C.WATCH_RSL_SHARE:
+        return "Pick first"         # weekly alert: 70% or less left
+    return None
+
+
+def fefo_broken(oldest_still_on_hand: int) -> bool:
+    """Proposed rule: FEFO is broken at a C&F if any SKU's oldest batch of 6 months ago is still on hand. Picking
+    first-expiry-first-out clears the oldest batch first; at the other five C&Fs none is left."""
+    return oldest_still_on_hand > 0
+
+
+def last_return_date(expiry: date, shelf_life_months: float) -> date:
+    """Last day a batch can be sent back to the CDC and still have 60% shelf life when it arrives (14 days later)."""
+    import math
+    from datetime import timedelta
+    need = math.ceil(C.MIN_RSL_SHARE * shelf_life_months * 30.44)   # whole days of shelf life it must keep
+    return expiry - timedelta(days=need + C.RETURN_DAYS)
+
+
+def watch_return_call(status: str, likely_short_dated: float, returnable: bool, needed_at: list[str]) -> str:
+    """The return column of the expiry watch. A screen for the supply chain team to check, not a decision: the
+    'likely short-dated' packs are an estimate at current outward."""
+    if status != "Pick first":
+        return "Cannot return: under 60% already"
+    if likely_short_dated <= 0:
+        return "-"
+    if not returnable:
+        return "Too late to return: sell it here"
+    if needed_at:
+        return "Check a return to the CDC"
+    return "Check other stockists first; return still possible"

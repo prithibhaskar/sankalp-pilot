@@ -5,6 +5,8 @@ A LangGraph workflow that checks a stockist's expiry, breakage or short-supply c
 person, with every number traced to a file and row. Fictional teaching material: keep this repository private.
 
 ## What it does
+Four lanes: claim checks (below), the December scheme evidence, allocation and the expiry watch (next sections).
+
 - **Claim number** (from the claims register): runs the four checks with no model needed.
 - **Pasted email**: hides personal data, reads the claim lines with the model, then runs the same checks per line.
 
@@ -20,12 +22,67 @@ never rejects. Batches made before Oct 2023 are escalated as "batch predates the
 shows as credited or rejected gets the headline "Already credited: <credit note> on <date>, no new credit note" (or
 "Already rejected"); the four checks still run as a review of that decision (`review` in the result).
 
+## December scheme lane (scheme_evidence)
+Code only, no model, no key needed. Same rules as the discovery-note appendix (`analysis/p1_sku_december.py`), and it
+reproduces that appendix exactly. It answers the two questions the policy separates:
+
+1. **Should an SKU be on the Dec 2026 circular?** (SKU only, or blank for all 15.) A circular lists SKUs for every
+   stockist (§4.1, Annexure B); the National Sales Manager proposes, the CFO approves above the 3% cap.
+2. **Can this stockist take the scheme on an SKU?** (Add a stockist code.) §4.5: no scheme on an SKU to a stockist
+   holding more than 2.5 months' stock; the Regional Sales Manager confirms closing stock before accepting the order.
+
+| Question | Rule | Source |
+|---|---|---|
+| SKU's scheme stock coming back as expiry | Drop if 8% or more of earlier December scheme packs came back near expiry or expired | proposal, `config.DROP_IF_DEC_RATE` |
+| Can the C&Fs supply it? | A C&F is short if it supplied under 90% of paid Sep 2026 scheme orders | proposal, `config.SHORT_BELOW` |
+| Stockist over-loaded? | Dec 2025 scheme order above 2.5 months of a normal (non-scheme) month: confirm stock closely | §4.5 p.3 (estimate: closing stock is not in the data) |
+| Minimum scheme order | 1.5x the stockist's average monthly paid purchase over the last 3 months | Annexure B p.5 |
+| Stock usable in December | Only batches with at least 60% shelf life left on 22 Dec | §7.1 p.4 |
+
+SKU view: one card per SKU (proposed call, the checks, claim rate by quarter-end, supply and claim rate per C&F) and
+the stockists to confirm first, each line pointing at its raw sales rows. Stockist view: one card per scheme SKU it
+buys (on the circular? stock estimate, minimum order) and the SKUs it has never bought. Result today: 6 of 15 SKUs
+meet the drop rule; 108 stockists (183 lines) to confirm first.
+
+## Allocation lane (allocation_check)
+For supply chain. Code only, no model. Same rules as `analysis/p2_allocation.py`; it reproduces the analysis figures
+(₹4.96 cr above 2 months' cover on 30 Sep 2026, Kolkata ₹2.41 cr; 100 of 504 SKU-dates short at one C&F and long at
+another). Two questions, two owners (C&F agreement SC-AGR-CF-003, Schedule 2):
+
+1. **Is each C&F's allocation share right?** Shares follow orders (incl. free packs), H1 FY27. The current split is
+   not in the extracts, so it is estimated as each C&F's share of stock received (supplied + change in stock).
+   Demand Planning sets shares (Sch 2 §2.2). Today: raise Lucknow (20.8% of orders, ~18.6% of stock received) and
+   Chennai; lower Kolkata (13.3% vs ~15.2%) and Bhiwandi.
+2. **What should go back to the CDC?** No C&F-to-C&F transfer (Sch 2 §2.5). Stock above 2 months' cover goes back
+   only when another C&F is out of that SKU, and only batches that keep at least 60% shelf life after the 14-day
+   return (§7.1), freshest first. The Regional Distribution Manager requests, the Head of Supply Chain approves.
+   Today: 56 return requests, ₹2.19 cr.
+
+Filter by C&F (a short C&F also gets the SKUs it is out of and the returns that could refill them) or by SKU.
+
+## Expiry watch lane (expiry_watch)
+Weekly, per Regional Distribution Manager region. Code only, no model. Same rules as `analysis/p4_p6_fefo_rsl.py` and
+the F4 sizing; it reproduces those figures (Kolkata 72–91% of packs shipped out of FEFO order Apr–Sep 2026; ₹27.02
+lakh of Kolkata stock expiring by Jun 2027, all sellable if picked first; short-dated dispatch 7.6–10.7% in FY25,
+2.4% in Q2 FY27). Three questions:
+
+1. **Is each C&F picking first-expiry-first-out?** (C&F agreement 6.3.) Proposed rule: FEFO is broken if any SKU's
+   oldest batch of six months ago is still on hand; at five C&Fs none is, at Kolkata 23 of 31 SKUs. Where broken, an
+   oldest-first pick list the Head of Supply Chain can give the C&F in writing (6.3 allows a written batch instruction).
+2. **Which batches are running out of shelf life?** At 70% shelf life left: pick first. Under 60%: a dispatch breaks
+   §7.1, so it is flagged, not blocked. Under 60 days: blocked (Sch 2 §2.3). For each batch, how much would still
+   turn short-dated, or reach the block unsold, if it is picked first at current outward.
+3. **Which recent dispatches broke §7.1?** Last month's invoice lines below 60% shelf life, with the raw sales row.
+
 ## Layout
 ```
 app.py              API routes only
 config.py           every policy number, with its page reference
 agent/data.py       loads the CSVs once; lookups with file and row
 agent/rules.py      the §5 rules, plain Python
+agent/scheme.py     December scheme lane: per-SKU evidence and the stockist checks
+agent/allocation.py allocation lane: shares vs orders, returns to the CDC
+agent/expiry.py     expiry watch lane: FEFO, batches losing shelf life, short-dated dispatch
 agent/screen.py     input checks before the model
 agent/prompts.py    prompts and the email schema
 agent/tools.py      @tool wrappers for the investigate loop

@@ -1,6 +1,9 @@
-"""The claims lane of the Project Sankalp graph (architecture note §1).
+"""The Project Sankalp graph (architecture note §1): the claims lane and the scheme_evidence lane.
 
-START → route_task ─ claim no. ──→ load_claim ─────────────────┐
+START → route_task ─ scheme ──→ scheme_evidence (code only: December per-SKU table + 2.5-month warning list) ┐
+                   ├ allocation ──→ allocation_check (code only: shares vs orders + returns to the CDC)        ┤
+                   ├ expiry ──→ expiry_watch (code only: FEFO, batches losing shelf life, short-dated dispatch) ┤
+                   ├ claim no. ──→ load_claim ─────────────────┐
                    └ email ─→ screen_input → read_email (MODEL) → route_intent
                                  claim lines, batch given ──→ Send: check_line (one per line) ┐
                                  batch missing or unclear ──→ Send: investigate (MODEL ⟲ ≤4) ┤
@@ -22,7 +25,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Send
 
 import config as C
-from agent import data, rules
+from agent import allocation, data, expiry, rules, scheme
 from agent.llm import get_llm
 from agent.prompts import EXPLAIN, INVESTIGATE, READ_EMAIL, EmailRead
 from agent.screen import screen
@@ -33,6 +36,9 @@ TRANSIT_WORDS = re.compile(r"(?i)break|broken|damage|leak|crush|short|less (qty|
 
 
 class State(TypedDict, total=False):
+    task: str               # "scheme" for the December scheme lane; else the claims lane
+    sku_code: str           # scheme / allocation lanes: one SKU (blank = all)
+    cnf_code: str           # allocation / expiry lanes: one C&F (blank = all six)
     text: str               # pasted email
     claim_no: str           # or a claim number from the register
     approval: str           # optional pasted Area Manager approval
@@ -275,7 +281,28 @@ def investigate(s: InvState) -> dict:
 
 # ======================= main graph =======================
 def route_task(s: State) -> str:
+    if s.get("task") == "scheme":
+        return "scheme_evidence"
+    if s.get("task") == "allocation":
+        return "allocation_check"
+    if s.get("task") == "expiry":
+        return "expiry_watch"
     return "load_claim" if s.get("claim_no") else "screen_input"
+
+
+def expiry_watch(s: State) -> dict:
+    """FEFO at each C&F, batches losing shelf life, short-dated dispatch. Code only, no model."""
+    return {"results": expiry.results(s.get("cnf_code"), s.get("sku_code"))}
+
+
+def allocation_check(s: State) -> dict:
+    """Allocation shares vs orders per C&F, and returns to the CDC. Code only, no model."""
+    return {"results": allocation.results(s.get("cnf_code"), s.get("sku_code"))}
+
+
+def scheme_evidence(s: State) -> dict:
+    """December quarter-end scheme: per-SKU evidence and the stockist warning list. Code only, no model."""
+    return {"results": scheme.results(s.get("sku_code"), s.get("stockist_code"))}
 
 
 def load_claim(s: State) -> dict:
@@ -403,7 +430,7 @@ def route_to_owner(s: State) -> dict:
 def _template(results: list[dict]) -> str:
     parts = []
     for r in results:
-        head = r.get("claim_no") or r.get("batch_no") or r.get("product") or r["kind"]
+        head = r.get("claim_no") or r.get("sku_code") or r.get("batch_no") or r.get("product") or r["kind"]
         why = "; ".join(r["reasons"]) if r["reasons"] else "every check passed"
         parts.append(f"{head}: {r['recommendation']} ({why}).")
     return " ".join(parts) or "Nothing to report."
@@ -421,6 +448,12 @@ def number_check(text: str, results: list[dict]) -> bool:
 
 def explain(s: State) -> dict:
     results = s.get("results", [])
+    if any(r["kind"].startswith("expiry ") for r in results):
+        return {"summary": expiry.summary(results), "summary_source": "template"}
+    if any(r["kind"] in ("allocation share", "allocation return", "allocation short") for r in results):
+        return {"summary": allocation.summary(results), "summary_source": "template"}
+    if any(r["kind"] in ("scheme sku", "stockist warning", "stockist sku") for r in results):
+        return {"summary": scheme.summary(results), "summary_source": "template"}
     template = _template(results)
     if not any(r["kind"] == "claim line" for r in results):
         return {"summary": template, "summary_source": "template"}
@@ -437,22 +470,28 @@ def explain(s: State) -> dict:
 builder = StateGraph(State)
 for name, fn in [("load_claim", load_claim), ("screen_input", screen_input), ("read_email", read_email),
                  ("check_line", check_line), ("investigate", investigate), ("no_lines", no_lines),
-                 ("claim_status", claim_status), ("route_to_owner", route_to_owner), ("explain", explain)]:
+                 ("claim_status", claim_status), ("route_to_owner", route_to_owner), ("scheme_evidence", scheme_evidence),
+                 ("allocation_check", allocation_check), ("expiry_watch", expiry_watch),
+                 ("explain", explain)]:
     builder.add_node(name, fn)
-builder.add_conditional_edges(START, route_task, ["load_claim", "screen_input"])
+builder.add_conditional_edges(START, route_task, ["scheme_evidence", "allocation_check", "expiry_watch", "load_claim",
+                                                 "screen_input"])
 builder.add_conditional_edges("load_claim", after_load, ["check_line", "explain"])
 builder.add_conditional_edges("screen_input", after_screen, ["read_email", "explain"])
 builder.add_conditional_edges("read_email", route_intent, ["check_line", "investigate", "claim_status", "route_to_owner", "no_lines"])
-for n in ["check_line", "investigate", "no_lines", "claim_status", "route_to_owner"]:
+for n in ["check_line", "investigate", "no_lines", "claim_status", "route_to_owner", "scheme_evidence", "allocation_check",
+          "expiry_watch"]:
     builder.add_edge(n, "explain")
 builder.add_edge("explain", END)
 graph = builder.compile()
 
 
 def run(text: str | None = None, claim_no: str | None = None, approval: str | None = None,
-        claim_date: str | None = None, stockist_code: str | None = None) -> dict:
+        claim_date: str | None = None, stockist_code: str | None = None, task: str | None = None,
+        sku_code: str | None = None, cnf_code: str | None = None) -> dict:
     state = {"results": [], "model_calls": 0}
-    for k, v in {"text": text, "claim_no": claim_no, "approval": approval, "claim_date": claim_date,
+    for k, v in {"task": task, "sku_code": sku_code, "cnf_code": cnf_code, "text": text, "claim_no": claim_no, "approval": approval,
+                 "claim_date": claim_date,
                  "stockist_code": (stockist_code or "").strip().upper() or None}.items():
         if v:
             state[k] = v

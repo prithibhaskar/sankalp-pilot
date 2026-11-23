@@ -4,16 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claim check · Project Sankalp</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=2">
 </head>
 <body>
 <main>
   <h1>Claim check</h1>
-  <p class="hint">For the Commercial Finance claims team. The tool recommends; you decide. Policy CO-POL-014 v4.2.</p>
+  <p class="hint">Claims, the December scheme review, allocation and the expiry watch. The tool recommends; you decide.
+    Policy CO-POL-014 v4.2.</p>
 
   <div class="tabs" role="tablist">
     <button type="button" class="tab on" data-mode="claim">Claim number</button>
     <button type="button" class="tab" data-mode="email">Paste an email</button>
+    <button type="button" class="tab" data-mode="scheme">December scheme</button>
+    <button type="button" class="tab" data-mode="allocation">Allocation</button>
+    <button type="button" class="tab" data-mode="expiry">Expiry watch</button>
   </div>
 
   <form id="run">
@@ -27,7 +31,40 @@
         <label>Received on <input id="claim_date" type="date"></label>
       </div>
     </div>
-    <details>
+    <div data-show="scheme" hidden>
+      <p class="hint">Two questions for the Dec 2026 quarter-end scheme (FY27 Q3, SC/26/12).
+        <b>SKU only</b> (or blank for all 15): should the SKU be on the circular? The circular is one decision for every
+        stockist (§4.1), made by the National Sales Manager.
+        <b>With a stockist code</b>: can this stockist take the scheme, SKU by SKU? §4.5 keeps the scheme off an SKU
+        for a stockist holding more than 2.5 months' stock; the Regional Sales Manager confirms before accepting the
+        order.</p>
+      <div class="row">
+        <label>SKU code (blank = all 15) <input id="sku_code" placeholder="PFL1103" autocomplete="off"></label>
+        <label>Stockist code (optional) <input id="scheme_stockist" placeholder="STK0151" autocomplete="off"></label>
+      </div>
+    </div>
+    <div data-show="allocation" hidden>
+      <p class="hint">Two questions for supply chain. <b>Shares</b>: does each C&amp;F get its share of stock? Shares
+        follow orders (H1 FY27); Demand Planning sets them (C&amp;F agreement Sch 2 §2.2). <b>Returns</b>: what should
+        go back to the CDC? Stock above 2 months' cover, only when another C&amp;F is out of that SKU and the batch keeps
+        60% shelf life after the 14-day return; the Head of Supply Chain approves (Sch 2 §2.5). Leave both blank for
+        everything.</p>
+      <div class="row">
+        <label>C&amp;F code (optional) <input id="alloc_cnf" placeholder="CF-E01" autocomplete="off"></label>
+        <label>SKU code (optional) <input id="alloc_sku" placeholder="PFL1004" autocomplete="off"></label>
+      </div>
+    </div>
+    <div data-show="expiry" hidden>
+      <p class="hint">Weekly, per region. <b>FEFO</b>: is each C&amp;F picking first-expiry-first-out (agreement 6.3)?
+        Where not, an oldest-first pick list to give it in writing. <b>Batches</b>: at 70% shelf life left, pick first;
+        under 60% a dispatch breaks §7.1 (flagged, not blocked); under 60 days blocked. <b>Dispatches</b>: last month's
+        invoices below 60% shelf life. Leave both blank for every C&amp;F.</p>
+      <div class="row">
+        <label>C&amp;F code (optional) <input id="exp_cnf" placeholder="CF-E01" autocomplete="off"></label>
+        <label>SKU code (optional) <input id="exp_sku" placeholder="PFL1507" autocomplete="off"></label>
+      </div>
+    </div>
+    <details data-show-not="scheme allocation expiry">
       <summary>Area Manager approval (only for a claim without an invoice reference)</summary>
       <textarea id="approval" rows="3" placeholder="Paste the Area Manager's approval. It must name the claim number."></textarea>
     </details>
@@ -41,6 +78,6 @@
     <div id="results"></div>
   </section>
 </main>
-<script src="/app.js"></script>
+<script src="/app.js?v=2"></script>
 </body>
 </html>

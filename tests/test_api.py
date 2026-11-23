@@ -134,3 +134,12 @@ def test_pending_claim_is_not_marked_processed(monkeypatch):
     assert "register_status" not in r and "review" not in r
     assert r["recommendation"].startswith("Straight through")
     assert not any(x.startswith("Already processed") for x in r["reasons"])
+
+
+def test_policies_endpoint_has_text_for_every_clause():
+    import config as C
+    p = client.get("/api/policies").json()
+    assert set(p) == set(C.CLAUSES)
+    assert p["7.1"]["source"].startswith("Trade policy") and "60% of total shelf life" not in p["7.1"]["label"]
+    assert p["S2.5"]["source"] == "C&F agreement SC-AGR-CF-003" and p["S2.5"]["label"] == "Sch 2 §2.5 p.3"
+    assert p["drop"]["source"] == "Pilot rule (not policy)"
