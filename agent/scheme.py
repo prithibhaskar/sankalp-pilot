@@ -811,6 +811,27 @@ CAUSE_WORDS = {"shelf life": "older stock (freshness rule)", "loading": "heavier
                "where it went": "concentrated at one C&F (stock checks there first)"}
 
 
+def open_december(sku_codes: list[str]) -> list[tuple[str, float, pd.Timestamp]]:
+    """SKUs whose last measurable December's claim window is still open: (sku, rate to date, window closes), by date.
+    Their rate can still rise, so the review call is re-run once the window closes and that data is loaded."""
+    out = []
+    for k in sku_codes:
+        d = last_december(rate_rows(k))
+        if d is not None and not d.complete:
+            out.append((k, float(d.rate), d.closes))
+    return sorted(out, key=lambda x: (x[2], x[0]))
+
+
+def recheck_text(rows: list[tuple[str, float, pd.Timestamp]]) -> str:
+    if not rows:
+        return ""
+    limit = round(100 * C.REVIEW_IF_DEC_RATE)
+    items = "; ".join(f"{k} {_g(r)}% to date, closes {_day(c)}" for k, r, c in rows)
+    return (f"Re-check after the claim windows close: {len(rows)} SKU{'s' if len(rows) > 1 else ''} with December "
+            f"scheme stock still in its claim window ({items}). These rates can still rise; once the claims to the "
+            f"closing date are loaded, any SKU at {limit}% or more is reviewed.")
+
+
 def summary(res: list[dict]) -> str:
     """One paragraph for the top of the screen, from the results only: the proposal, why, and who decides."""
     if any(r["kind"] == "stockist sku" for r in res):
@@ -845,10 +866,16 @@ def summary(res: list[dict]) -> str:
                          + " Cause, from the data: " + "; ".join(
                              f"{r['sku_code']} {CAUSE_WORDS[r['cause']]}" for r in flagged if r.get("cause")) + "."
                          + f" Re-check each when its {DEC_LAST} scheme stock reaches its near-expiry window.")
+        again = recheck_text(open_december([r["sku_code"] for r in skus]))
+        if again:
+            parts.append(again)
     elif skus:
         r = skus[0]
         what = r["recommendation"].replace("Proposed: ", "")
         parts.append(f"Proposal for {r['sku_code']} ({r['product']}): {what}. " + " ".join(r["reasons"]))
+        again = recheck_text(open_december([r["sku_code"]]))
+        if again:
+            parts.append(again)
     if warn and (len(skus) != 1):
         parts.append(f"Stockists: {warn['recommendation'][0].lower() + warn['recommendation'][1:]} (estimated stock "
                      f"on {_day(C.DEC_WINDOW_OPENS)} from Pfizer's invoices; list below).")

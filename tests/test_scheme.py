@@ -3,6 +3,8 @@
 Every SKU stays on with checks; the claim rate flags a review, it never drops an SKU."""
 from datetime import date
 
+import pandas as pd
+
 from fastapi.testclient import TestClient
 
 import config as C
@@ -297,3 +299,15 @@ def test_scheme_api_returns_json_for_every_view():
                  {"sku_code": "PFL1001", "stockist_code": "STK0151"}, {"sku_code": "PFL1303", "stockist_code": "STK0034"}]:
         r = client.post("/api/scheme", json=body)
         assert r.status_code == 200, body
+
+
+def test_open_december_windows_are_named_for_a_recheck():
+    """An SKU whose December scheme stock is still in its claim window has a rate to date that can still rise:
+    the proposal names it, with the date its window closes."""
+    rows = scheme.open_december(["PFL1001", "PFL1103"])
+    assert [k for k, _, _ in rows] == ["PFL1001"]          # PFL1103's Dec 2024 window has closed
+    k, rate, closes = rows[0]
+    assert round(100 * rate, 1) == 6.9 and closes == pd.Timestamp("2026-12-29")
+    text = scheme.summary(scheme.results(sku_code="PFL1001"))
+    assert "Re-check after the claim windows close" in text and "PFL1001 6.9% to date, closes 29 Dec 2026" in text
+    assert "Re-check after the claim windows close" not in scheme.summary(scheme.results(sku_code="PFL1103"))
